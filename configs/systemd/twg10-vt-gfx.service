@@ -1,0 +1,12 @@
+[Unit]
+Description=Hold tty1 in KD_GRAPHICS+VT_PROCESS (keeps fbcon off DRM master so seatd/weston can take it)
+After=systemd-vconsole-setup.service
+Before=weston.service
+Conflicts=getty@tty1.service autovt@tty1.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/vt-keeper /dev/tty1
+
+[Install]
+WantedBy=multi-user.target

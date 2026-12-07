@@ -1,0 +1,5 @@
+# auto-boot Nura from USB stick
+map -r
+FS0:\EFI\BOOT\BOOTX64.EFI
+FS1:\EFI\BOOT\BOOTX64.EFI
+FS2:\EFI\BOOT\BOOTX64.EFI

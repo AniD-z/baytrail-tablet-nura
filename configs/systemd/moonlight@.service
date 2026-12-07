@@ -1,0 +1,24 @@
+[Unit]
+Description=Moonlight stream: titan-04 %i (exits when stream ends)
+After=weston.service network-online.service
+Requires=weston.service
+
+[Service]
+User=kodi
+Group=kodi
+SupplementaryGroups=video input render audio
+Environment=XDG_RUNTIME_DIR=/var/lib/kodi/runtime
+# SUNSHINE_HOST_IP = your Sunshine host (Tailscale IP or LAN IP) — change it
+Environment=QT_QPA_PLATFORM=wayland
+# Output selection is the drop-in 20-display.conf (SDL_VIDEO_DISPLAY_PRIORITY
+# by connector NAME). SDL_VIDEO_FULLSCREEN_DISPLAY (index) was the WRONG fix
+# — removed; do not reintroduce.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 40); do for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && exit 0; done; sleep 1; done; exit 1'
+ExecStart=/bin/sh -c 'for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && export WAYLAND_DISPLAY="$s" && break; done; exec /usr/bin/moonlight stream SUNSHINE_HOST_IP %i'
+ExecStopPost=/bin/sh -c 'systemctl start kodi-wayland.service'
+TimeoutStopSec=10
+KillMode=mixed
+Restart=no
+
+# No [Install]: instances are started on demand by twg10-stream@, never
+# enabled/boot-started.

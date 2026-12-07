@@ -1,0 +1,7 @@
+table inet filter {
+	chain input {
+		iifname "wlan*" ip saddr 192.168.29.0/24 tcp dport { 8080, 9090 } accept comment "Kodi webserver + JSON-RPC from LAN"
+		iifname "wlan*" ip saddr 192.168.29.0/24 udp dport 9777 accept comment "Kodi event server from LAN"
+		ip daddr 224.0.0.251 udp dport 5353 accept comment "mDNS for zeroconf discovery"
+	}
+}

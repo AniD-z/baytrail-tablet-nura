@@ -1,0 +1,104 @@
+#!/bin/sh
+# TWG10 display profile switcher — boot + hotplug, ALL scenarios.
+# Engineered to be idempotent (flock + state stamp), race-proof, and to
+# never leave the box with a dead screen.
+#
+# Scenarios handled:
+#   boot, HDMI absent       -> panel profile; kodi on panel; no slideshow
+#   boot, HDMI present      -> hdmi profile; kodi on monitor; slideshow on panel
+#   hotplug HDMI in, kodi   -> kodi migrates to monitor; slideshow starts
+#   hotplug HDMI out, kodi  -> kodi falls back to panel; slideshow stops
+#   hotplug, moonlight      -> restart ONLY the moonlight unit (NEVER weston);
+#                              game keeps streaming, fresh window re-placed
+#   game ends               -> moonlight exits; ExecStopPost starts kodi back
+#   weston crash            -> weston Restart=on-failure; this script's gate
+#                              also re-ensures kodi on every udev event
+#   double/racing events    -> flock (skip concurrent) + stamp (skip repeats)
+
+HDMI=/sys/class/drm/card1-HDMI-A-1/status
+KCONF=/var/lib/kodi/.config/weston.ini
+HDMI_INI=/etc/weston/weston-hdmi.ini
+PANEL_INI=/etc/weston/weston-panel.ini
+STAMP=/run/display-profile.state
+RUNTIME=/var/lib/kodi/runtime
+
+# serialize concurrent runs (udev storms, boot unit vs systemd-run race).
+# Non-blocking: if another run is applying the current state, skip.
+exec 9>"$STAMP.lock"
+flock -n 9 || exit 0
+
+# ---- desired state ----
+[ -r "$HDMI" ] && s=$(cat "$HDMI") || s=disconnected
+TARGET=$HDMI_INI; [ "$s" = disconnected ] && TARGET=$PANEL_INI
+
+# ---- full no-op: this state already applied and profile already synced.
+# Supervisor role: cheaply re-ensure kodi (and slideshow when HDMI) is alive
+# so a dead client self-heals on the next udev event.
+if [ "$(cat "$STAMP" 2>/dev/null)" = "$s" ] && cmp -s "$TARGET" "$KCONF"; then
+    systemctl start kodi-wayland.service 2>/dev/null || true
+    [ "$s" = connected ] && systemctl start twg10-photos.service 2>/dev/null || true
+    exit 0
+fi
+
+# ---- sync on-disk profile (next-boot correctness); idempotent copy ----
+if ! cmp -s "$TARGET" "$KCONF"; then
+    cp "$TARGET" "$KCONF" && chown kodi:kodi "$KCONF" || exit 1
+fi
+
+weston_up() { systemctl is-active --quiet weston.service; }
+moon_units() {
+    systemctl list-units --type=service --state=active --no-legend 2>/dev/null \
+        | awk '{print $1}' | grep '^moonlight@' || true
+}
+ensure_slideshow() {
+    if [ "$s" = connected ]; then
+        systemctl start twg10-photos.service 2>/dev/null || true
+    else
+        systemctl stop twg10-photos.service 2>/dev/null || true
+    fi
+}
+wait_socket() {
+    for i in $(seq 1 40); do
+        for w in wayland-0 wayland-1; do [ -S "$RUNTIME/$w" ] && return 0; done
+        sleep 0.5
+    done
+    return 1
+}
+
+# ---- boot path: weston not up yet — queue clients, it reads fresh KCONF.
+# twg10-photos first (kodi has After=twg10-photos => maps last => keyboard).
+if ! weston_up; then
+    if [ "$s" = connected ]; then
+        systemctl start --no-block twg10-photos.service 2>/dev/null || true
+    fi
+    systemctl start --no-block kodi-wayland.service 2>/dev/null || true
+    echo "$s" > "$STAMP"
+    exit 0
+fi
+
+# ---- hotplug path, weston running ----
+
+# STREAMING: never restart weston (kills the stream + mid-teardown garbage).
+# Restart each active moonlight unit — the fresh window is re-placed by
+# app-id / SDL_VIDEO_DISPLAY_PRIORITY and the client reconnects to the
+# still-running host game (no --quit-after).
+MOONS=$(moon_units)
+if [ -n "$MOONS" ]; then
+    for u in $MOONS; do
+        systemctl restart "$u" || true
+    done
+    ensure_slideshow
+    echo "$s" > "$STAMP"
+    exit 0
+fi
+
+# ---- kodi path: migrate kodi. Stop it, restart weston once (profile
+# change requires a compositor restart), then bring clients back in order:
+# slideshow FIRST, kodi LAST (kiosk-shell keyboard = last-mapped surface).
+systemctl stop kodi-wayland.service 2>/dev/null || true
+systemctl restart weston.service || exit 1
+wait_socket || exit 1
+ensure_slideshow
+systemctl start kodi-wayland.service 2>/dev/null || true
+echo "$s" > "$STAMP"
+exit 0

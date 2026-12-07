@@ -1,0 +1,23 @@
+#!/bin/sh
+# twg10-stream <app> : switch from Kodi to moonlight@<app> and back.
+# Safety: if moonlight fails to start, Kodi comes back so the box is
+# never left with a dead screen. Polls the unit state, not timers.
+APP="$1"
+[ -n "$APP" ] || { echo "usage: twg10-stream <app>"; exit 1; }
+
+systemctl stop kodi-wayland.service || true
+
+if systemctl start "moonlight@${APP}.service" 2>/tmp/twg10-stream.err; then
+    # wait for it to actually enter active (or exit after a failed stream)
+    for i in $(seq 1 30); do
+        st=$(systemctl is-active "moonlight@${APP}.service" 2>/dev/null)
+        [ "$st" = "active" ] && exit 0
+        [ "$st" = "inactive" ] && break
+        sleep 1
+    done
+fi
+
+# moonlight failed or exited immediately -> restore kodi
+systemctl stop "moonlight@${APP}.service" 2>/dev/null || true
+systemctl start kodi-wayland.service || true
+exit 1

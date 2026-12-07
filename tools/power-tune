@@ -1,0 +1,11 @@
+#!/bin/sh
+# TWG10 power tuning: gentle charge profile for an always-plugged appliance.
+# - input 2A cap (PMIC only draws what the system needs, wall adapter rated 2A)
+# - battery charge current 1A (0.13C on the 7900mAh pack = cool charging)
+# - charge voltage 4.10V float (~85% ceiling, anti-swelling like the Yoga Tab fix)
+C=/sys/class/power_supply/axp288_charger
+[ -d "$C" ] || exit 0
+echo 2000000 > "$C/input_current_limit" 2>/dev/null
+echo 1000000 > "$C/constant_charge_current" 2>/dev/null
+echo 4100000 > "$C/constant_charge_voltage" 2>/dev/null
+exit 0

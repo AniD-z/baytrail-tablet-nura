@@ -1,0 +1,10 @@
+[Unit]
+Description=TWG10 display profile switch (HDMI vs panel)
+Before=weston.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/display-profile
+
+[Install]
+WantedBy=multi-user.target

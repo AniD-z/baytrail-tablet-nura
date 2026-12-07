@@ -1,0 +1,10 @@
+[Unit]
+Description=TWG10 battery charge tuning (gentle appliance profile)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/power-tune
+
+[Install]
+WantedBy=multi-user.target

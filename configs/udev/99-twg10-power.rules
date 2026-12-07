@@ -1,0 +1,1 @@
+ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="axp288_charger", RUN+="/usr/bin/systemd-run --quiet /usr/local/sbin/power-tune"

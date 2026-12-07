@@ -1,0 +1,20 @@
+[Unit]
+Description=Panel photo slideshow (swayimg on DSI-1, under weston)
+After=weston.service
+Requires=weston.service
+
+[Service]
+User=kodi
+Group=kodi
+SupplementaryGroups=video input render
+Environment=XDG_RUNTIME_DIR=/var/lib/kodi/runtime
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 40); do for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && exit 0; done; sleep 1; done; exit 1'
+ExecStart=/bin/sh -c 'for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && export WAYLAND_DISPLAY="$s" && break; done; exec /usr/bin/swayimg -s -F --class=twg10panel /var/lib/twg10/photos'
+ExecStopPost=/bin/sh -c 'pkill -u kodi swayimg || true'
+Restart=on-failure
+RestartSec=3
+
+# NOT WantedBy=multi-user.target: slideshow runs ONLY while HDMI is
+# attached (panel = ambient screen). display-profile starts/stops it.
+# No PartOf=weston: keep its lifecycle fully under display-profile control
+# (HDMI-conditional); socket-loss self-heal via Restart=on-failure.

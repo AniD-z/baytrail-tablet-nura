@@ -1,0 +1,17 @@
+[Unit]
+Description=Weston display server (rotated DSI panel, kiosk)
+After=seatd.service
+Requires=seatd.service
+
+[Service]
+User=kodi
+Group=kodi
+SupplementaryGroups=video input render audio
+Environment=XDG_RUNTIME_DIR=/var/lib/kodi/runtime
+ExecStartPre=/usr/bin/install -d -m 700 -o kodi -g kodi /var/lib/kodi/runtime
+ExecStart=/usr/bin/weston
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+title postmarketOS
+sort-key postmarketOS
+linux vmlinuz-lts
+initrd	amd-ucode.img
+initrd	intel-ucode.img
+initrd initramfs
+options quiet plymouth.enable=0 fbcon=nodefer pmos.force-partition-resize psi=1 pmos_boot_uuid=E540-4BE6 pmos_root_uuid=fbe376e4-e92f-44ae-84d4-5e8301cfc678 pmos_rootfsopts=defaults
+

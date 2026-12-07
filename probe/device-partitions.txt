@@ -1,0 +1,30 @@
+lrwxrwxrwx root     root              2014-03-27 18:51 ESP -> /dev/block/mmcblk0p4
+lrwxrwxrwx root     root              2014-03-27 18:51 boot -> /dev/block/mmcblk0p5
+lrwxrwxrwx root     root              2014-03-27 18:51 cache -> /dev/block/mmcblk0p11
+lrwxrwxrwx root     root              2014-03-27 18:51 config -> /dev/block/mmcblk0p10
+lrwxrwxrwx root     root              2014-03-27 18:51 data -> /dev/block/mmcblk0p13
+lrwxrwxrwx root     root              2014-03-27 18:51 factory -> /dev/block/mmcblk0p3
+lrwxrwxrwx root     root              2014-03-27 18:51 fastboot -> /dev/block/mmcblk0p7
+lrwxrwxrwx root     root              2014-03-27 18:51 logs -> /dev/block/mmcblk0p1
+lrwxrwxrwx root     root              2014-03-27 18:51 misc -> /dev/block/mmcblk0p9
+lrwxrwxrwx root     root              2014-03-27 18:51 panic -> /dev/block/mmcblk0p2
+lrwxrwxrwx root     root              2014-03-27 18:51 persistent -> /dev/block/mmcblk0p8
+lrwxrwxrwx root     root              2014-03-27 18:51 recovery -> /dev/block/mmcblk0p6
+lrwxrwxrwx root     root              2014-03-27 18:51 system -> /dev/block/mmcblk0p12
+major minor  #blocks  name
+
+ 252        0     409600 zram0
+ 179        0   15155200 mmcblk0
+ 179        1     262144 mmcblk0p1
+ 179        2      32768 mmcblk0p2
+ 179        3     131072 mmcblk0p3
+ 179        4      65536 mmcblk0p4
+ 179        5      32768 mmcblk0p5
+ 179        6      16384 mmcblk0p6
+ 179        7      16384 mmcblk0p7
+ 179        8       1024 mmcblk0p8
+ 179        9       1024 mmcblk0p9
+ 179       10       8192 mmcblk0p10
+ 179       11     917504 mmcblk0p11
+ 179       12    2097152 mmcblk0p12
+ 179       13   11573211 mmcblk0p13

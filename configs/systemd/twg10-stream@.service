@@ -1,0 +1,12 @@
+[Unit]
+Description=TWG10 stream switcher %i
+After=weston.service
+Requires=weston.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/twg10-stream %i
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

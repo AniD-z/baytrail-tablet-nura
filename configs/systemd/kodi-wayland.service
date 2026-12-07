@@ -1,0 +1,23 @@
+[Unit]
+Description=Kodi (kodi-wayland under weston)
+After=weston.service twg10-photos.service
+Requires=weston.service
+
+[Service]
+User=kodi
+Group=kodi
+SupplementaryGroups=video input render audio
+Environment=XDG_RUNTIME_DIR=/var/lib/kodi/runtime
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 40); do for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && exit 0; done; sleep 1; done; exit 1'
+ExecStart=/bin/sh -c 'for s in wayland-0 wayland-1; do [ -S "$XDG_RUNTIME_DIR/$s" ] && export WAYLAND_DISPLAY="$s" && break; done; exec /usr/bin/kodi-wayland'
+TimeoutStopSec=10
+KillMode=mixed
+Restart=on-failure
+RestartSec=3
+
+# NOT WantedBy=multi-user.target: display-profile (boot path) starts kodi
+# after queuing twg10-photos, so kodi always maps LAST and owns keyboard.
+# No PartOf=weston: the script must stop kodi BEFORE restarting weston and
+# start it AFTER the slideshow, or the slideshow steals keyboard focus.
+# Self-heal on weston crash = Restart=on-failure (wayland socket loss
+# makes kodi exit non-zero -> restart -> polls socket -> reconnects).
