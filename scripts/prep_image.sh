@@ -1,19 +1,29 @@
 #!/bin/sh
-# Assemble prepared TWG10 flash image from stock Nura image.
-# Lean: reuse Claude's rootfs slice + xroot toolchain. No sudo needed.
+# Assemble a flashable Nura/pmOS image with first-boot access pre-injected.
+# Injects sshd enable + root ssh key + hostname + timezone + wifi keyfile into
+# the ext4 root slice with debugfs (no sudo needed), inside a bwrap sandbox
+# using a rootfs toolchain.
 set -e
-cd "$HOME/twg10/img"
+
+# ---- config: adjust for your setup ----
+WORKDIR="${WORKDIR:-$HOME/twg10}"             # working dir containing img/
+PUBKEY="${PUBKEY:-$HOME/.ssh/id_ed25519.pub}" # your ssh PUBLIC key -> root access
+WIFI_CONN="${WIFI_CONN:-$HOME/wifi.nmconnection}" # NetworkManager keyfile (see configs/NetworkManager/home.nmconnection.example)
+XROOT="${XROOT:-$HOME/usbdrv/xroot}"          # rootfs toolchain dir for the bwrap sandbox
+# change timezone to yours (or edit the symlink line below)
+TIMEZONE=Asia/Kolkata
+
+cd "$WORKDIR/img"
 
 # payload files
 mkdir -p payload
-cp "$HOME/.ssh/id_ed25519.pub" payload/authorized_keys
+cp "$PUBKEY" payload/authorized_keys
 printf 'twg10\n' > payload/hostname
-cp "$HOME/yogatab/wifi.nmconnection" payload/home.nmconnection
+cp "$WIFI_CONN" payload/home.nmconnection
 chmod 600 payload/home.nmconnection
 
-R="$HOME/yogatab/usbdrv/xroot"
-bwrap --bind "$R" / --dev /dev --proc /proc --tmpfs /tmp \
-  --bind "$HOME/twg10" /w --chdir /w/img --unshare-user --uid 0 --gid 0 \
+bwrap --bind "$XROOT" / --dev /dev --proc /proc --tmpfs /tmp \
+  --bind "$WORKDIR" /w --chdir /w/img --unshare-user --uid 0 --gid 0 \
   --setenv PATH /usr/bin:/bin:/usr/sbin:/sbin \
   sh -c '
 set -e
@@ -37,7 +47,7 @@ debugfs -w -R "sif /etc/hostname mode 0100644" root.img
 
 # 4) timezone
 debugfs -w -R "rm /etc/localtime" root.img
-debugfs -w -R "symlink /etc/localtime /usr/share/zoneinfo/Asia/Kolkata" root.img
+debugfs -w -R "symlink /etc/localtime /usr/share/zoneinfo/'"$TIMEZONE"'" root.img
 
 # 5) wifi keyfile
 debugfs -w -R "write payload/home.nmconnection /etc/NetworkManager/system-connections/home.nmconnection" root.img
