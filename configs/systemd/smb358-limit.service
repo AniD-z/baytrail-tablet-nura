@@ -1,0 +1,9 @@
+[Unit]
+Description=Limit SMB358 charge voltage for 24/7 charging
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/smb358-limit
+
+[Install]
+WantedBy=multi-user.target

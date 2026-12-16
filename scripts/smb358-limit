@@ -1,0 +1,111 @@
+#!/bin/sh
+# Limit the SMB358 float (full-charge) voltage on the Lenovo Yoga Tab 3 8 so a
+# tablet kept on the charger 24/7 sits at ~80-85% instead of 100%, and force
+# high-current input mode: many wall chargers are detected as a PC port (SDP),
+# which caps input at 500 mA, less than the tablet uses. AICL in the chip lowers
+# the current by itself if the charger cannot deliver ICL_MA.
+# Settings are volatile in the chip (reset on replug/power loss), so this runs at
+# boot and every few minutes.
+FLOAT_MV=4100
+ICL_MA=2000
+[ -r /etc/smb358-limit.conf ] && . /etc/smb358-limit.conf
+
+modprobe i2c-dev 2>/dev/null
+bus=""
+for b in /sys/bus/i2c/devices/i2c-*; do
+	case "$(readlink -f "$b/of_node")" in *i2c@78b8000) bus=${b##*-};; esac
+done
+[ -n "$bus" ] || { echo "smb358-limit: I2C bus 78b8000 not enabled"; exit 1; }
+
+if [ "$FLOAT_MV" -lt 3900 ] || [ "$FLOAT_MV" -gt 4350 ]; then
+	echo "smb358-limit: FLOAT_MV=$FLOAT_MV outside allowed 3900-4350"; exit 1
+fi
+code=$(( (FLOAT_MV - 3500) / 20 ))
+
+cur=$(i2cget -f -y "$bus" 0x57 0x03 b) || { echo "smb358-limit: SMB358 not responding"; exit 1; }
+want=$(( (cur & 0xc0) | code ))
+# --- input current: high-current mode with limit ICL_MA (reg 0x01 bits 7:4) ---
+# NOTE: chip table is {300,500,700,1000,1200,1500,1800,2000} mA, index 0-7 —
+# 1500=5, 1800=6, 2000=7 (off-by-one trap in older versions of this script).
+case "$ICL_MA" in
+	300) icl=0;; 500) icl=1;; 700) icl=2;; 1000) icl=3;; 1200) icl=4;; 1500) icl=5;; 1800) icl=6;; 2000) icl=7;;
+	*) echo "smb358-limit: ICL_MA=$ICL_MA not one of 300/500/700/1000/1200/1500/1800/2000"; exit 1;;
+esac
+r1=$(i2cget -f -y "$bus" 0x57 0x01 b)
+r1want=$(( (r1 & 0x0f) | (icl << 4) ))
+if [ "$(( r1 ))" -ne "$r1want" ]; then
+	a=$(i2cget -f -y "$bus" 0x57 0x30 b)
+	i2cset -f -y "$bus" 0x57 0x30 $(( a | 0x80 )) b
+	i2cset -f -y "$bus" 0x57 0x01 "$r1want" b
+	i2cset -f -y "$bus" 0x57 0x30 $(( a | 0x82 )) b
+	echo "smb358-limit: input limit set to $ICL_MA mA (reg 0x01 $r1 -> $(i2cget -f -y "$bus" 0x57 0x01 b))"
+fi
+cb=$(i2cget -f -y "$bus" 0x57 0x31 b)
+if [ $(( cb & 0x03 )) -ne 1 ]; then
+	# CMD_B bit0 = HC mode ON, bit1 = USB 500/900mA fallback OFF. The fallback
+	# bit lets SDP detection cap input at 500mA even with ICL set to 2A — the
+	# Yoga Tab 3 "shows USB charge instead of AC" bug. Force HC without it.
+	i2cset -f -y "$bus" 0x57 0x31 $(( (cb & ~0x03) | 0x01 )) b
+	echo "smb358-limit: HC mode on, USB500/900 fallback off (CMD_B $cb -> $(i2cget -f -y "$bus" 0x57 0x31 b))"
+fi
+
+# --- full charge-path takeover: charging can silently die from three board-level
+#     traps that nothing else on pmOS fixes. Re-assert all three EVERY run
+#     (idempotent, cheap):
+#     1) CHG_EN sourced from the EN PIN (reg 0x06 bits[6:5] != 0): a floating pin
+#        stops charging while CMD_A still looks enabled. Force register control.
+#     2) internal thermistor monitor ON (reg 0x07 bit4=0) with a floating/broken
+#        BAT_THERM input: the chip suspends on phantom out-of-range temps. The
+#        BSP design uses the PMIC thermal pin, not this input — disable it.
+#     3) CMD_A CHG_SUSPEND (bit2) set by a detection event: charging stops and
+#        the plain CHG_EN re-assert can't see it.
+p=$(i2cget -f -y "$bus" 0x57 0x06 b) || exit 1
+if [ $(( p & 0x60 )) -ne 0 ]; then
+	i2cset -f -y "$bus" 0x57 0x06 $(( p & ~0x60 )) b
+	echo "smb358-limit: CHG_EN set to register control (PIN_CTRL $(printf 0x%02x "$p") -> $(i2cget -f -y "$bus" 0x57 0x06 b))"
+fi
+t=$(i2cget -f -y "$bus" 0x57 0x07 b) || exit 1
+if [ $(( t & 0x10 )) -eq 0 ]; then
+	i2cset -f -y "$bus" 0x57 0x07 $(( t | 0x10 )) b
+	echo "smb358-limit: thermistor monitor disabled (THERM_CTRL $(printf 0x%02x "$t") -> $(i2cget -f -y "$bus" 0x57 0x07 b))"
+fi
+cmd_a=$(i2cget -f -y "$bus" 0x57 0x30 b) || exit 1
+wantcmd=$(( (cmd_a & ~0x04) | 0x82 ))
+if [ "$(( cmd_a ))" -ne "$wantcmd" ]; then
+	i2cset -f -y "$bus" 0x57 0x30 "$wantcmd" b
+	echo "smb358-limit: CMD_A fixed (suspend off, CHG_EN on: $(printf 0x%02x "$cmd_a") -> $(i2cget -f -y "$bus" 0x57 0x30 b))"
+fi
+
+# --- SDP-misdetection fix (the ACTUAL daily killer on this board): the SMB358
+#     reads the 2A wall brick as an SDP (plain USB port) because the worn
+#     micro-USB D+/D- contacts don't short properly — caps input at 500mA while
+#     the tablet burns ~0.6A idle, net drain, dies mid-morning every day.
+#     Fix: disable APSD (0x04 bit2, stops re-detecting SDP) and clear USB
+#     suspend (0x02 bit6, the BSP default that halts SDP charging entirely).
+#     With APSD off the port type is moot — CMD_A CHG_EN + ICL above govern.
+v=$(i2cget -f -y "$bus" 0x57 0x02 b) || exit 1
+if [ $(( v & 0x40 )) -ne 0 ]; then
+	i2cset -f -y "$bus" 0x57 0x02 $(( v & ~0x40 )) b
+	echo "smb358-limit: USB suspend cleared (VARIOUS_FUNC $(printf 0x%02x "$v") -> $(i2cget -f -y "$bus" 0x57 0x02 b))"
+fi
+a4=$(i2cget -f -y "$bus" 0x57 0x04 b) || exit 1
+if [ $(( a4 & 0x04 )) -ne 0 ]; then
+	i2cset -f -y "$bus" 0x57 0x04 $(( a4 & ~0x04 )) b
+	echo "smb358-limit: APSD disabled (CHG_CTRL $(printf 0x%02x "$a4") -> $(i2cget -f -y "$bus" 0x57 0x04 b))"
+fi
+
+if [ "$(( cur ))" -eq "$want" ]; then
+	echo "smb358-limit: float already $FLOAT_MV mV (reg 0x03=$cur)"
+else
+	cmd_a=$(i2cget -f -y "$bus" 0x57 0x30 b)
+	i2cset -f -y "$bus" 0x57 0x30 $(( cmd_a | 0x80 )) b          # allow config writes
+	i2cset -f -y "$bus" 0x57 0x03 "$want" b
+	i2cset -f -y "$bus" 0x57 0x30 $(( cmd_a | 0x82 )) b                     # restore CMD_A
+	now=$(i2cget -f -y "$bus" 0x57 0x03 b)
+	if [ "$(( now ))" -eq "$want" ]; then
+		echo "smb358-limit: float set to $FLOAT_MV mV (reg 0x03 $cur -> $now)"
+	else
+		echo "smb358-limit: write did not stick (reg 0x03=$now, wanted $(printf 0x%02x $want))"; exit 1
+	fi
+fi
+echo "smb358-limit: STATC=$(i2cget -f -y "$bus" 0x57 0x3d b) (1=pre,2=fast,3=taper in bits[2:1], bit0=enable)"

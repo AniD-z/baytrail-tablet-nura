@@ -1,0 +1,5 @@
+# Re-apply SMB358 charge config at boot (device add) and on every plug/unplug
+# (extcon cable event). Volatile chip settings; script is idempotent. This
+# layer beats the critical-battery brownout loop that the 5-min timer misses.
+ACTION=="add|change", SUBSYSTEM=="i2c", DRIVER=="smb358-extcon", ENV{PATH}="/usr/bin:/bin:/usr/sbin:/sbin", RUN+="/usr/local/sbin/smb358-limit"
+ACTION=="add|change", SUBSYSTEM=="extcon", KERNEL=="extcon[01]", ENV{PATH}="/usr/bin:/bin:/usr/sbin:/sbin", RUN+="/usr/local/sbin/smb358-limit"

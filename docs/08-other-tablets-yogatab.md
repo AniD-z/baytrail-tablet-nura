@@ -60,6 +60,49 @@ Verify by watching STAT flip to pre/fast charge and voltage climb. **Rule: any
 SMB358/SMB3xx write sequence must end with CHG_EN set — never restore the raw
 CMD_A value.**
 
+## SDP misdetection — the "charges but drains" daily-death killer
+
+SYMPTOM: the tab sits on a 2A wall brick 24/7 but dies anyway, at a
+predictable time each day (mid-morning here). `STATC` reads fast-charge while
+the battery slowly drains; a replug (unplug → plug back in) makes it worse,
+not better. After a few days the cell is so low the wall brick triggers the
+power on/off loop on every plug. Looks like a dead battery — it was never
+being fed.
+
+ROOT CAUSE (found live, not guessed): the SMB358's APSD misreads the wall
+brick as an **SDP (plain USB port)** because the worn micro-USB D+/D-
+contacts don't present a proper DCP short — `STATUS_D` (0x3e) reads 0x74
+(SDP) instead of DCP. SDP caps input at 500 mA; the tab burns ~600 mA idle →
+net drain → death. Replug re-runs APSD and re-latches the wrong type. This is
+the known Yoga Tab 3 "shows USB charge instead of AC" bug (iFixit's fix:
+unplug BOTH ends and replug until it says AC — flaky, same root cause).
+
+DIAGNOSE before touching anything: `i2cget -f -y 1 0x57 0x3e b` while on a
+2A brick — SDP (bit2 set, 0x74) = this bug. Also: chip says "fast charging"
+(STATC=0x05) while voltage FALLS = input current not physically flowing.
+
+FIX (register-level, volatile — the script re-applies every run):
+- 0x04 CHG_CTRL: clear bit2 → **0x3a** (APSD OFF — stops re-detecting SDP)
+- 0x02 VARIOUS_FUNC: clear bit6 → **0x97** (USB suspend OFF — the BSP
+  default halts SDP charging entirely)
+- 0x31 CMD_B: **0x01** (HC mode ON, bit1 USB500/900 fallback OFF)
+- keep ICL forced 2A (0x78) + CMD_A 0x82. With APSD off the port type is
+  moot — CHG_EN + ICL govern.
+
+TRAP: the naive script does `cb | 0x03` to set HC mode — that re-sets the
+USB500/900 fallback bit every run, actively re-breaking charging every 5 min.
+Always `(cb & ~0x03) | 0x01`.
+
+IRQ regs 0x35-0x3a are **2 bits per event: bit0 = current status, bit1 =
+latched** — a read like 0x37=0x40 is the fast_chg STATUS bit, NOT a stuck
+latch; don't chase "latched OV". Writing 0 to them does not clear them (they
+are status, not latches).
+
+Battery gauge honesty: pm8916-bms-vm `capacity` is a voltage lookup and jumps
+±10% on load change — "60% minutes after 1%" is surface voltage + the map
+lying. Trust `voltage_now` trend: climbing at 2A = real; falling while STATC
+says fast = this bug.
+
 ## Low-battery signatures
 
 - Power on/off/on loop while plugged = battery critically low (2–3 %,

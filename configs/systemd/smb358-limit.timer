@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-apply SMB358 charge voltage limit at boot and every 5 minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
